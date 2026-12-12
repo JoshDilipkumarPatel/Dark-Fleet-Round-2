@@ -1,6 +1,6 @@
 # Dark Fleet
 
-**5th place** &nbsp; / &nbsp; ML Challenge · Round 2 &nbsp; / &nbsp; Josh Patel · Team Mr.NoT_AGENT &nbsp; / &nbsp; 12 December 2026
+**5th place** &nbsp; / &nbsp; [Hack4Hack ML Challenge 2026](https://hack4hack.com/hackathons/ml-challenge-qg4o) · Round 2 &nbsp; / &nbsp; Josh Patel · Team Mr.NoT_AGENT &nbsp; / &nbsp; 12 December 2026
 
 We classified 15,000 ships across 18 behaviours using noisy AIS reports from a different sea. Our best public macro-F1 rose from **0.2964 to 0.4361** across 13 uploads. The final leaderboard ranked our team **fifth at 0.4352**.
 
