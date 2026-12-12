@@ -1,69 +1,143 @@
 # Dark Fleet
 
-**ML Challenge · Round 2** &nbsp; / &nbsp; Team Mr.NoT_AGENT &nbsp; / &nbsp; **5th place** &nbsp; / &nbsp; **Best macro-F1 0.4361**
+**Team Mr.NoT_AGENT** &nbsp; / &nbsp; ML Challenge · Round 2 &nbsp; / &nbsp; **5th place** &nbsp; / &nbsp; 12 December 2026
 
-[**Read the V4 notebook**](Dark_Fleet_v4.ipynb) &nbsp; · &nbsp; [Open in Google Colab](https://colab.research.google.com/github/JoshDilipkumarPatel/Dark-Fleet-Round-2/blob/main/Dark_Fleet_v4.ipynb) &nbsp; · &nbsp; [Reproduce the upload](#reproduce-the-upload)
+[**Read the solution notebook**](https://github.com/JoshDilipkumarPatel/Dark-Fleet-Round-2/blob/main/Dark_Fleet_v4.ipynb) &nbsp; · &nbsp; [Open in Colab](https://colab.research.google.com/github/JoshDilipkumarPatel/Dark-Fleet-Round-2/blob/main/Dark_Fleet_v4.ipynb) &nbsp; · &nbsp; [Upload scores](#upload-scores) &nbsp; · &nbsp; [Reproduce the results](#reproduce-the-results)
 
-We classified **15,000 ships** into **18 behaviours** using Automatic Identification System (AIS) tracks. The training labels came from noisy field reports in the Arabian Sea. All test ships sailed in the Bay of Bengal.
+## How 143 waiting ships changed our approach
 
-## What changed between seas?
+One of our early models got much better at identifying anchored ships. Its F1 for anchoring climbed from **0.522 to 0.670**. Then we looked at the mistakes. Of 184 ships reported as waiting for a rendezvous, the model called **143** anchored. F1 for waiting fell from **0.354 to 0.207**.
 
-A slow ship can be waiting at anchor, drifting after a breakdown or receiving assistance. A nearby vessel and a change in course help distinguish those cases. The frequency of similar encounters across the fleet gave us another clue.
+The two behaviours can look almost identical on an AIS track. Both ships might be nearly stationary for hours. And because the competition averaged F1 across 18 behaviours, a poor result on the smaller class counted just as much as a good result on the larger one.
 
-| Detected motion pattern | Arabian Sea · 25,000 ships | Bay of Bengal · 40,000 ships | Change in rate |
+We split the decision into two questions.
+
+1. **How many ships in this group are likely to be waiting?** We estimated the mix of behaviours from field reports and the frequency of distinctive tracks across the fleet.
+2. **Which ships are most likely to be waiting?** We ranked individual vessels using motion, sequence and registry features.
+
+**The result** was a rise from 0.3640 on the early public upload to **0.4361** on V4. The final leaderboard placed us **fifth**.
+
+## Where we started
+
+We had 25,000 labelled ships in the Arabian Sea and no labelled ships in the Bay of Bengal. The challenge brief estimated that roughly one in ten training reports was wrong. The Bay data contained 25,000 unlabelled ships and 15,000 test ships. Each test ID needed exactly one label.
+
+We started with a class-balanced LightGBM model using 12 features, including speed, reporting frequency, vessel type and distance to shore. To test sensitivity to the change of sea, we kept ships connected by encounters in the same fold and perturbed the held-out features to approximate Bay conditions.
+
+| Early experiment | Five encounter-group folds | Simulated Bay shift |
+|:--|--:|--:|
+| LightGBM with 12 features | 0.3099 | 0.2340 |
+| 290 features including motion, encounters and licence checks | 0.3528 | 0.3430 |
+| Tree and sequence models with partner information | 0.3824 | 0.3850 |
+
+These are local development scores. The simulated shift changed the measurements available to the model while retaining Arabian Sea labels. It could tell us whether the model was sensitive to those measurements. It could not tell us how common each behaviour would be in the Bay.
+
+### What we learned from larger models
+
+We tried LightGBM, CatBoost, XGBoost and neural networks that read ordered pings. One submitted blend combined **20% LightGBM** with **80% from two runs of a 1D CNN** that also used engineered features. It reached 0.3745 in a local experiment with nested class-bias tuning. The corresponding upload, `submission_final.csv`, scored **0.3640** publicly.
+
+On 5,000 later voyages, we asked how much we could learn from the other ship in an encounter. We excluded unfinished training voyages and removed training ships connected to the holdout through encounters.
+
+| Model on the same 5,000 ships | Macro-F1 |
+|:--|--:|
+| LightGBM, 80 trees | 0.3275 |
+| 150 trees with trajectory geometry and class weighting | 0.3621 |
+| Same 150 trees with 25 partner features | **0.3686** |
+| Blend selected on an inner split, including a motion model | 0.3617 |
+
+The closest comparison is between the two 150-tree models. Partner information added about **0.0066**. The last row is the model that misclassified 143 waiting ships. In a separate test, thinning the same tracks to approximate the Bay reporting frequency changed 497 of the standalone sequence model’s 5,000 decisions.
+
+We kept the encounter evidence and used sequence information for narrower comparisons. The earlier boosted and neural models were research experiments. The linked notebook starts with V1 and runs the full pipeline through V5.
+
+## How the submitted model works
+
+### 1. Reconstruct tracks and identify encounters
+
+We removed duplicate ship–timestamp pairs and kept each voyage intact across Parquet batches. We measured speed changes, turns, straightness, alignment with currents, draught and AIS dimensions. For the longest reporting gap, we compared the speed implied by displacement with the speed the ship reported.
+
+We searched for vessels that were close in both space and time. For possible transfers, we checked whether two slow ships were each other’s nearest partner. Fishing gear and approach speeds helped distinguish catch transfers from fuel transfers. We also checked changes in registry, port calls, licence dates, sector coverage and proximity to protected zones.
+
+### 2. Estimate class counts before assigning ships
+
+We grouped similar tracks and counted how often each behaviour appeared in the Arabian Sea reports for that group. Keeping a distribution allowed conflicting reports to contribute without treating every one as definitive.
+
+For each class we approximated F1 as twice the expected true positives divided by the sum of expected actual positives and assigned positives. We optimized the average over all 18 classes, then rounded the allocations while preserving each group’s size. Extra Trees ranked ambiguous ships using feature percentiles within the group.
+
+### 3. Account for the change of sea
+
+We pooled all 40,000 Bay tracks for population estimates. The difference was especially clear for two motion patterns.
+
+| Detected pattern | Arabian Sea · 25,000 | Bay of Bengal · 40,000 | Ratio of rates |
 |:--|--:|--:|--:|
 | Towing | 14 | 126 | **5.63×** |
 | Failure or slow drift | 237 | 824 | **2.17×** |
 
-These counts measure track patterns. The Bay labels were hidden. We used the change in pattern frequencies to estimate how many ships to assign to each behaviour, then ranked ships within ambiguous groups. This adjustment produced the largest improvement between uploads.
+A towing pattern is evidence of a possible assist. Its true label in the Bay was unknown. We assumed the chance of observing a distinctive pattern for a given behaviour was similar across seas. We sampled 6,000 possible fleet mixtures, discarded infeasible combinations and limited the first adjustment to 75% of the proposed change.
 
-## Public leaderboard
+For four ambiguous groups we combined three percentile rankings. Logistic regression on 432 fixed convolution features contributed 40%, logistic regression on track summaries contributed 40%, and Extra Trees contributed 20%. The sequence features came from 12 channels sampled at 48 points along each voyage.
 
-| Version | Main change | Macro-F1 | Gain |
+**V2 changed 813 predictions.** Of these, 541 moved from anchoring to breakdown, 198 from breakdown to assistance and 74 from anchoring to waiting. Public macro-F1 rose by **0.0188** and private macro-F1 by **0.0151**.
+
+### 4. Revisit the ambiguous cases
+
+**V3 · Licences and port history.** We used port calls to narrow the plausible reference dates for fishing licences. This changed two predictions. We also compared 81 allocations across four groups of slow ships and changed 155 more, favouring decisions that were stable across simulated fleet mixtures.
+
+**V4 · Fishing and rescue.** We estimated how often incidental reports appeared in distinctive groups and adjusted the event rates accordingly. Across 8,000 fishing scenarios, we evaluated the trade-off between longlining and purse seining. We kept the 96 strongest of 276 longlining assignments in one ambiguous group. We also projected short support-vessel tracks up to four hours ahead to check for meetings with vessels in distress.
+
+**V5 · Back to the waiting ships.** V4 assigned all 937 near-port ships to waiting. We modelled how field reports might confuse waiting and anchoring, sampled 9,000 candidate populations and used regularized logistic regression to rank vessels by dimensions, draught, tonnage, port history and registry information. V5 switched 138 ships to anchoring. The other 14,862 predictions stayed fixed.
+
+**V6 · A final comparison.** We returned to V4 and changed 86 offshore predictions from anchoring to breakdown and 86 from breakdown to anchoring. Every class total stayed fixed. This ranking change scored slightly lower on both splits. We retained V4 and V5 as the two results to reproduce.
+
+## Upload scores
+
+| Selected uploads | What changed | Public macro-F1 | Private macro-F1 |
 |:--|:--|--:|--:|
-| V1 | Track patterns, encounter matching and class allocation | 0.4119 | — |
-| V2 | Bay fleet estimates and sequence-based ranking | 0.4307 | **+0.0188** |
-| V3 | Licence checks and revised counts for slow ships | 0.4355 | +0.0048 |
-| **V4** | **Fishing estimates and projected rescue encounters** | **0.4361** | **+0.0006** |
+| Early blend | LightGBM and a two-seed neural model | 0.3640 | 0.3769 |
+| V1 | Track groups, encounters and macro-F1 allocation | 0.4119 | 0.4176 |
+| V2 | Bay fleet estimates and within-group ranking | 0.4307 | 0.4327 |
+| V3 | Licence dates and allocation for slow vessels | 0.4355 | 0.4331 |
+| **V4** | **Fishing and projected rescue encounters** | **0.4361** | **0.4352** |
+| V5 | Near-port anchoring | 0.4348 | **0.4361** |
+| V6 | Offshore ranking with V4 counts held fixed | 0.4359 | 0.4348 |
 
-The scores come from the competition uploads. The notebook rebuilds each stage using only the supplied competition data.
+The final leaderboard lists Team Mr.NoT_AGENT in **5th place at 0.4352**, matching V4’s private score. V4 had our highest public score. V5 had the highest private score among our individual uploads. The same notebook reproduces both. Scores shown here come from the competition and are used only for reporting.
 
-## How the model works
+## Validation and limits
 
-1. **Reconstruct each track.** Remove duplicate pings and measure speed, turns, alignment with currents, reporting gaps, draught and changes in vessel dimensions. Join registry history, fishing licences, port calls, sector boundaries and protected zones.
-2. **Match encounters.** Search for pairs of vessels that are close in space and time. Use reciprocal matches, motion and fishing gear to distinguish possible fuel and catch transfers.
-3. **Allocate predictions for macro-F1.** Estimate class probabilities from the distribution of training reports within each pattern. Choose class counts to maximize an approximation of macro-F1, then round the allocations while preserving group sizes.
-4. **Rank uncertain ships.** Combine Extra Trees with logistic regression on track summaries and fixed convolution features from 12 channels sampled at 48 points per voyage. For the Bay estimates, pool the 25,000 unlabelled ships with the 15,000 test ships.
-5. **Check the hard cases.** Compare licence intervals with past port calls, simulate plausible fishing and drift frequencies, and project possible support vessels toward ships in distress. V4 changed 356 of V3’s predictions.
+We tested V1 on the original Arabian Sea field reports. Each time or latitude block was held out in turn. The forward check excluded 593 training tracks that continued into the holdout period.
 
-## Validation
-
-| Arabian Sea development split | Ships evaluated | V1 macro-F1 |
+| V1 development split | Ships scored | Macro-F1 |
 |:--|--:|--:|
-| Five contiguous blocks by start time | 25,000 | 0.3917 |
-| Five contiguous blocks by mean latitude | 25,000 | 0.3891 |
-| Latest fifth, excluding 593 overlapping training voyages | 5,000 | 0.4009 |
+| Five blocks by start time | 25,000 | 0.3917 |
+| Five blocks by mean latitude | 25,000 | 0.3891 |
+| Latest fifth of voyages, with overlap removed | 5,000 | 0.4009 |
 
-We used the original noisy reports for scoring. Unsupervised grouping and encounter searches used all tracks in each sea. We also reweighted held-out examples to simulate changes in the frequency of each behaviour. In simulations with more longlining, V4’s fishing adjustment lost ground on both time and latitude blocks.
+Unsupervised grouping and encounter matching used all tracks within a sea. The supervised fitting step used training-fold labels. We used these results during development. Scores from the early experiments used different splits and should be compared within their respective tables.
 
-The main uncertainty is whether a behaviour produces a recognizable pattern equally often in both seas. The towing estimate is particularly sensitive to the 14 training examples.
+We stress-tested the later decisions by reweighting held-out reports. Under a large simulated change in fleet composition, V2 gained 0.0107 on time blocks and 0.0111 on latitude blocks. Under a modest change, the changes were −0.0004 and +0.0002. The biggest uncertainty was whether a behaviour produced recognizable evidence equally often in both seas. Only 14 Arabian Sea tracks showed the original towing pattern.
 
-## Reproduce the upload
+V5 illustrated that uncertainty. Its 138 near-port changes gained **0.0009** privately and lost **0.0013** publicly. By comparison, moving from the early blend to V1 gained **0.0479** publicly. Adapting V1 to the Bay fleet then improved both splits by more than **0.015**.
 
-**In Google Colab** open the [notebook](https://colab.research.google.com/github/JoshDilipkumarPatel/Dark-Fleet-Round-2/blob/main/Dark_Fleet_v4.ipynb), choose a CPU runtime, run all cells and upload the original competition ZIP when prompted. The notebook installs its dependencies in an isolated environment.
+## Reproduce the results
 
-**Locally** use a Python 3.12 Jupyter kernel and install the versions used for the reference run.
+[**Open the notebook on GitHub**](https://github.com/JoshDilipkumarPatel/Dark-Fleet-Round-2/blob/main/Dark_Fleet_v4.ipynb) &nbsp; · &nbsp; [Run in Google Colab](https://colab.research.google.com/github/JoshDilipkumarPatel/Dark-Fleet-Round-2/blob/main/Dark_Fleet_v4.ipynb)
+
+The notebook embeds all eight Python modules for V1 through V5 and uses only the original competition files. It requires no precomputed predictions or model weights. We assigned no test labels manually.
+
+**In Colab**, choose a CPU runtime, run all cells and upload the original ZIP when prompted. The notebook installs its dependencies in an isolated environment.
+
+**Locally**, use a Python 3.12 Jupyter kernel and install the versions used for the reference run.
 
 ```sh
 python -m pip install numpy==2.5.1 scipy==1.16.3 pyarrow==25.0.1 scikit-learn==1.7.2 pandas==3.0.2 matplotlib==3.9.0
 ```
 
-Place the original `dark-fleet-round2.zip` or the extracted `dark-fleet-round2/` folder beside the notebook. Run all cells in order. Set `RUN_DIAGNOSTICS = True` to repeat the optional pairwise comparisons and simulated shifts.
+Place the original `dark-fleet-round2.zip` or the extracted `dark-fleet-round2/` folder beside the notebook. Run all cells in order. Set `RUN_DIAGNOSTICS = True` for the optional pairwise comparisons and simulated shifts.
 
-The final cell checks the `id,label` header, test ID order, 15,000 unique ships and all 18 labels. It compares the rebuilt `submission_dark_fleet_v4.csv` with the archived upload using SHA-256.
+The last cell checks the `id,label` header, test ID order, 15,000 unique ships and all 18 classes. It compares the generated CSVs with the archived submissions using SHA-256. Both files are saved in the run directory. Colab also downloads the V4 file automatically.
 
 ```text
-cee357dbe4a3950d720f8ad3e7b467421efeb8a1f4c5cd00127af366adc6d0da
+cee357dbe4a3950d720f8ad3e7b467421efeb8a1f4c5cd00127af366adc6d0da  submission_dark_fleet_v4.csv
+c3956d4db119bc077ee68249eaea9597eb98f5e93e8debc2268f3e7da4d2f7fd  submission_dark_fleet_v5.csv
 ```
 
-The competition files and prediction CSVs are excluded from this public repository.
+Competition data and prediction files are excluded from this public repository.
