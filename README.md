@@ -1,8 +1,12 @@
 # Dark Fleet
 
-**Team Mr.NoT_AGENT** &nbsp; / &nbsp; ML Challenge · Round 2 &nbsp; / &nbsp; **5th place** &nbsp; / &nbsp; 12 December 2026
+**5th place** &nbsp; / &nbsp; ML Challenge · Round 2 &nbsp; / &nbsp; Josh Patel · Team Mr.NoT_AGENT &nbsp; / &nbsp; 12 December 2026
 
-[**Read the solution notebook**](https://github.com/JoshDilipkumarPatel/Dark-Fleet-Round-2/blob/main/Dark_Fleet_v4.ipynb) &nbsp; · &nbsp; [Open in Colab](https://colab.research.google.com/github/JoshDilipkumarPatel/Dark-Fleet-Round-2/blob/main/Dark_Fleet_v4.ipynb) &nbsp; · &nbsp; [Upload scores](#upload-scores) &nbsp; · &nbsp; [Reproduce the results](#reproduce-the-results)
+We classified 15,000 ships across 18 behaviours using noisy AIS reports from a different sea. Our best public macro-F1 rose from **0.2964 to 0.4361** across 13 uploads. The final leaderboard ranked our team **fifth at 0.4352**.
+
+[**Verified notebook**](https://github.com/JoshDilipkumarPatel/Dark-Fleet-Round-2/blob/main/Dark_Fleet_v4.ipynb) &nbsp; · &nbsp; [Kaggle walkthrough](https://www.kaggle.com/code/joshdilipkumarpatel/dark-fleet-5th-place-in-ais-classification) &nbsp; · &nbsp; [Five-page report (PDF)](https://github.com/JoshDilipkumarPatel/Dark-Fleet-Round-2/releases/download/round-2/Dark_Fleet_Josh_Patel.pdf) &nbsp; · &nbsp; [Run in Colab](https://colab.research.google.com/github/JoshDilipkumarPatel/Dark-Fleet-Round-2/blob/main/Dark_Fleet_v4.ipynb)
+
+[Experiments](#where-we-started) &nbsp; / &nbsp; [Method](#how-the-submitted-model-works) &nbsp; / &nbsp; [Upload scores](#upload-scores) &nbsp; / &nbsp; [Validation](#validation-and-limits) &nbsp; / &nbsp; [Reproduction](#reproduce-the-results)
 
 ## How 143 waiting ships changed our approach
 
@@ -15,7 +19,7 @@ We split the decision into two questions.
 1. **How many ships in this group are likely to be waiting?** We estimated the mix of behaviours from field reports and the frequency of distinctive tracks across the fleet.
 2. **Which ships are most likely to be waiting?** We ranked individual vessels using motion, sequence and registry features.
 
-**The result** was a rise from 0.3640 on the early public upload to **0.4361** on V4. The final leaderboard placed us **fifth**.
+The [Kaggle walkthrough](https://www.kaggle.com/code/joshdilipkumarpatel/dark-fleet-5th-place-in-ais-classification) shows how these decisions interact in a two-class example. The full model applies the same principle across 18 classes.
 
 ## Where we started
 
@@ -47,6 +51,12 @@ On 5,000 later voyages, we asked how much we could learn from the other ship in 
 The closest comparison is between the two 150-tree models. Partner information added about **0.0066**. The last row is the model that misclassified 143 waiting ships. In a separate test, thinning the same tracks to approximate the Bay reporting frequency changed 497 of the standalone sequence model’s 5,000 decisions.
 
 We kept the encounter evidence and used sequence information for narrower comparisons. The earlier boosted and neural models were research experiments. The linked notebook starts with V1 and runs the full pipeline through V5.
+
+### Two checks that changed our decisions
+
+**What happens when the registry contradicts the reports?** Of 3,600 registered cargo ships with a cargo or tanker transit report, 1,932 carried the tanker label. We tested an automatic rule that forced predictions to agree with the registry in four types of mismatch. It changed 6,378 of 15,000 labels. Public macro-F1 fell from 0.3741 to 0.3301 and private macro-F1 fell from 0.3827 to 0.3334. We kept the distribution of reported labels within each track pattern.
+
+**Can preprocessing reveal the sea?** An early pipeline put percentile ranks into five bins for features with at most 600 unique values. Mean draught had 320 distinct values in the Arabian Sea and 623 across the Bay. The same feature ended up binned in one sea and continuous in the other. We changed that experiment to bin only designated discrete features. The submitted rankers use percentiles within motion groups.
 
 ## How the submitted model works
 
@@ -101,6 +111,27 @@ For four ambiguous groups we combined three percentile rankings. Logistic regres
 
 The final leaderboard lists Team Mr.NoT_AGENT in **5th place at 0.4352**, matching V4’s private score. V4 had our highest public score. V5 had the highest private score among our individual uploads. The same notebook reproduces both. Scores shown here come from the competition and are used only for reporting.
 
+<details>
+<summary>All 13 uploads in chronological order</summary>
+
+| No. | Uploaded (IST) | File | Public | Private |
+|--:|:--|:--|--:|--:|
+| 1 | 11 Dec 15:12 | `submission.csv` | 0.2964 | 0.3145 |
+| 2 | 11 Dec 15:16 | `submission_final.csv` | 0.3640 | 0.3769 |
+| 3 | 11 Dec 16:42 | `submission.csv` | 0.3757 | 0.3976 |
+| 4 | 12 Dec 01:51 | `submission.csv` | 0.3769 | 0.3938 |
+| 5 | 12 Dec 04:32 | `submission (1).csv` | 0.3741 | 0.3827 |
+| 6 | 12 Dec 04:52 | `submission_2seed_blend.csv` | 0.3733 | 0.3814 |
+| 7 | 12 Dec 04:58 | `submission_uninverted_probe.csv` | 0.3301 | 0.3334 |
+| 8 | 12 Dec 05:36 | `submission_dark_fleet.csv` | 0.4119 | 0.4176 |
+| 9 | 12 Dec 05:57 | `submission_dark_fleet_v2.csv` | 0.4307 | 0.4327 |
+| 10 | 12 Dec 06:14 | `submission_dark_fleet_v3.csv` | 0.4355 | 0.4331 |
+| 11 | 12 Dec 06:29 | `submission_dark_fleet_v4.csv` | 0.4361 | 0.4352 |
+| 12 | 12 Dec 06:45 | `submission_dark_fleet_v5.csv` | 0.4348 | 0.4361 |
+| 13 | 12 Dec 09:04 | `submission_dark_fleet_v6.csv` | 0.4359 | 0.4348 |
+
+</details>
+
 ## Validation and limits
 
 We tested V1 on the original Arabian Sea field reports. Each time or latitude block was held out in turn. The forward check excluded 593 training tracks that continued into the holdout period.
@@ -122,6 +153,8 @@ V5 illustrated that uncertainty. Its 138 near-port changes gained **0.0009** pri
 [**Open the notebook on GitHub**](https://github.com/JoshDilipkumarPatel/Dark-Fleet-Round-2/blob/main/Dark_Fleet_v4.ipynb) &nbsp; · &nbsp; [Run in Google Colab](https://colab.research.google.com/github/JoshDilipkumarPatel/Dark-Fleet-Round-2/blob/main/Dark_Fleet_v4.ipynb)
 
 The notebook embeds all eight Python modules for V1 through V5 and uses only the original competition files. It requires no precomputed predictions or model weights. We assigned no test labels manually.
+
+**On [Kaggle](https://www.kaggle.com/code/joshdilipkumarpatel/dark-fleet-5th-place-in-ais-classification)**, run the charts and allocation example without any input. To run both models, create a private copy, attach the original challenge ZIP or extracted folder as a private input, and run all cells on CPU.
 
 **In Colab**, choose a CPU runtime, run all cells and upload the original ZIP when prompted. The notebook installs its dependencies in an isolated environment.
 
